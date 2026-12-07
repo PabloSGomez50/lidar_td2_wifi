@@ -7,8 +7,10 @@
 #include "esp_log.h"
 
 #include "lidar_data.h"
+#define CSV_BUFFER_SIZE 128
 
 static const char *REST_TAG = "lidar-rest";
+
 
 static cJSON *lidar_sample_to_json(const lidar_sample_t *sample)
 {
@@ -164,6 +166,70 @@ static esp_err_t lidar_samples_get_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
+static esp_err_t lidar_export_csv_handler(httpd_req_t *req)
+{
+    // 1. Configurar las cabeceras HTTP para forzar la descarga del archivo CSV
+    httpd_resp_set_type(req, "text/csv");
+    httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"lidar_data.csv\"");
+
+    // 2. Enviar la fila de encabezados (Header)
+    const char *csv_header = "timestamp_ms,distance_mm,range_status,signal_rate,ambient_light,as5600_angle,as5600_valid\n";
+    esp_err_t err = httpd_resp_send_chunk(req, csv_header, strlen(csv_header));
+    if (err != ESP_OK) {
+        return ESP_FAIL;
+    }
+
+    // 3. Crear una copia local del buffer para no bloquear la tarea de captura por mucho tiempo
+    lidar_sample_t *samples_buffer = malloc(sizeof(lidar_sample_t) * LIDAR_SAMPLE_BUFFER_SIZE);
+    if (samples_buffer == NULL) {
+        ESP_LOGE("REST", "No hay suficiente memoria RAM para exportar CSV");
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Memory allocation failed");
+        return ESP_ERR_NO_MEM;
+    }
+
+    // Usamos la función existente de lidar_data para copiar de manera segura bajo Mutex/Semaphore
+    size_t total_samples = lidar_data_copy_samples(samples_buffer, LIDAR_SAMPLE_BUFFER_SIZE, 0);
+
+    // 4. Recorrer las muestras y enviarlas fila por fila (Chunked streaming)
+    char line_buffer[CSV_BUFFER_SIZE];
+    for (size_t i = 0; i < total_samples; i++) {
+        int len = snprintf(line_buffer, sizeof(line_buffer),
+                           "%lu,%u,%u,%u,%u,%u,%d\n",
+                           samples_buffer[i].timestamp_ms,
+                           samples_buffer[i].laser_data.distance,
+                           samples_buffer[i].laser_data.range, // O el campo de estado equivalente que utilices
+                           samples_buffer[i].laser_data.signal_rate,
+                           samples_buffer[i].laser_data.ambient_light,
+                           samples_buffer[i].angle,
+                           samples_buffer[i].as5600_valid ? 1 : 0);
+
+        if (len > 0 && len < sizeof(line_buffer)) {
+            err = httpd_resp_send_chunk(req, line_buffer, len);
+            if (err != ESP_OK) {
+                free(samples_buffer);
+                return ESP_FAIL;
+            }
+        }
+    }
+
+    // Libera la memoria intermedia dinámica
+    free(samples_buffer);
+
+    // 5. Finalizar la respuesta HTTP enviando un chunk vacío
+    httpd_resp_send_chunk(req, NULL, 0);
+    return ESP_OK;
+}
+
+static esp_err_t motor_stop_handler(httpd_req_t *req)
+{
+    (void)req;
+
+    // hw354_motor_brake(&motor_a, HW354_STANDBY, 0);
+
+    httpd_resp_sendstr(req, "motor stopped");
+    return ESP_OK;
+}
+
 static esp_err_t lidar_info_handler(httpd_req_t *req)
 {
     static const char html[] =
@@ -190,6 +256,7 @@ static esp_err_t lidar_info_handler(httpd_req_t *req)
         "      <button onclick=\"get('/api/v1/lidar/status')\">Status</button>\n"
         "      <button onclick=\"get('/api/v1/lidar/latest')\">Latest</button>\n"
         "      <button onclick=\"get('/api/v1/lidar/samples?limit=8&offset=0')\">Samples</button>\n"
+        "      <button onclick=\"get('/api/v1/lidar/export')\">Export CSV</button>\n"
         "    </div>\n"
         "    <h3>Response</h3>\n"
         "    <pre id=\"out\">---</pre>\n"
@@ -272,6 +339,14 @@ esp_err_t start_rest_server(void)
         .user_ctx = NULL
     };
     httpd_register_uri_handler(server, &lidar_samples_get_uri);
+
+    httpd_uri_t lidar_csv_get_uri = {
+        .uri      = "/api/v1/lidar/export",
+        .method   = HTTP_GET,
+        .handler  = lidar_export_csv_handler,
+        .user_ctx = NULL
+    };
+    httpd_register_uri_handler(server, &lidar_csv_get_uri);
 
     return ESP_OK;
 }

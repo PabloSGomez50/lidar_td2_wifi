@@ -83,7 +83,7 @@ esp_err_t lidar_data_start(void)
                                 NULL,
                                 3,
                                 &s_task_handle,
-                                1) != pdPASS) {
+                                tskNO_AFFINITY) != pdPASS) {
         s_running = false;
         s_task_handle = NULL;
         return ESP_FAIL;

@@ -3,7 +3,6 @@ idf_component_register(
         "main.c"
         "lidar_data.c"
         "rest_server.c"
-        "Wireless/Wireless.c"
        
     PRIV_REQUIRES
         esp_http_server
@@ -12,11 +11,11 @@ idf_component_register(
         esp_event
         esp_timer
         esp_wifi
-        json
         nvs_flash
+        json
         vl53l1x
         as5600
+        Wireless
     INCLUDE_DIRS
-        "." 
-        "./Wireless"
+        "."
 )

@@ -16,19 +16,23 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "Wireless/Wireless.h"
+#include "Wireless.h"
 #include "lidar_data.h"
 #include "rest_server.h"
 #include "vl53l1x.h"
 #include "as5600.h"
 
-#define I2C_MASTER_SCL_IO           CONFIG_I2C_MASTER_SCL       /*!< GPIO number used for I2C master clock */
-#define I2C_MASTER_SDA_IO           CONFIG_I2C_MASTER_SDA       /*!< GPIO number used for I2C master data  */
+#define I2C_MASTER_SCL_IO           GPIO_NUM_9       /*!< GPIO number used for I2C master clock */
+#define I2C_MASTER_SDA_IO           GPIO_NUM_8       /*!< GPIO number used for I2C master data  */
 #define I2C_MASTER_NUM              I2C_NUM_0                   /*!< I2C port number for master dev */
-#define I2C_MASTER_FREQ_HZ          CONFIG_I2C_MASTER_FREQUENCY /*!< I2C master clock frequency */
+#define I2C_MASTER_FREQ_HZ          100000 /*!< I2C master clock frequency */
 #define I2C_MASTER_TX_BUF_DISABLE   0                           /*!< I2C master doesn't need buffer */
 #define I2C_MASTER_RX_BUF_DISABLE   0                           /*!< I2C master doesn't need buffer */
 #define I2C_MASTER_TIMEOUT_MS       1000
+
+#define MOT_IN1_GPIO GPIO_NUM_0
+#define MOT_IN2_GPIO GPIO_NUM_1
+#define MOT_EN_GPIO GPIO_NUM_2
 
 static const char *TAG = "main_file";
 
@@ -41,23 +45,13 @@ static esp_err_t init_i2c_master(void)
         .i2c_port = I2C_MASTER_NUM,
         .scl_io_num = I2C_MASTER_SCL_IO,
         .sda_io_num = I2C_MASTER_SDA_IO,
-        .glitch_ignore_cnt = 7,
+        .glitch_ignore_cnt = 4,
         .flags.enable_internal_pullup = true,
     };
 
     ESP_ERROR_CHECK(i2c_new_master_bus(&i2c_mst_config, &bus_handle));
 
     return ESP_OK;
-}
-
-static void probe_i2c_device(uint8_t address, const char *name)
-{
-    esp_err_t err = i2c_master_probe(bus_handle, address, pdMS_TO_TICKS(1000));
-    if (err == ESP_OK) {
-        ESP_LOGI(TAG, "I2C device %s found at 0x%02X", name, address);
-    } else {
-        ESP_LOGW(TAG, "I2C device %s not found at 0x%02X (%s)", name, address, esp_err_to_name(err));
-    }
 }
 
 void app_main(void)
@@ -70,13 +64,10 @@ void app_main(void)
         return;
     }
 
-    probe_i2c_device((VL53L1X_ADDRESS >> 1), "VL53L1X");
-    probe_i2c_device(AS5600_ADDRESS, "AS5600");
-
     i2c_device_config_t dev_cfg = {
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
         .device_address = (VL53L1X_ADDRESS >> 1),
-        .scl_speed_hz = 100000,
+        .scl_speed_hz = I2C_MASTER_FREQ_HZ,
     };
     
     i2c_master_dev_handle_t vl53l1x_handle;
@@ -89,7 +80,7 @@ void app_main(void)
     i2c_device_config_t as5600_cfg = {
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
         .device_address = AS5600_ADDRESS,
-        .scl_speed_hz = 100000,
+        .scl_speed_hz = I2C_MASTER_FREQ_HZ,
     };
     
     i2c_master_dev_handle_t as5600_handle;

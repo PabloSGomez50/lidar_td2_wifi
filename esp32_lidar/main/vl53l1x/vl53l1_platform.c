@@ -41,7 +41,7 @@
 
 #include <string.h>
 
-static const TickType_t k_i2c_timeout_ticks = pdMS_TO_TICKS(1000);
+static const TickType_t k_i2c_timeout_ticks = pdMS_TO_TICKS(100);
 static i2c_master_dev_handle_t s_dev_handle = NULL;
 
 void vl53l1x_set_i2c_device(i2c_master_dev_handle_t handle)

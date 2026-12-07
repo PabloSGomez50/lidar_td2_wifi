@@ -1,9 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 
-set(EXTRA_COMPONENT_DIRS
-	"${CMAKE_CURRENT_LIST_DIR}/main/vl53l1x"
-	"${CMAKE_CURRENT_LIST_DIR}/main/as5600"
-)
+file(GLOB LIBS_DIRS "main/*")
+list(APPEND EXTRA_COMPONENT_DIRS ${LIBS_DIRS})
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 # "Trim" the build. Include the minimal set of components, main, and anything it depends on.
